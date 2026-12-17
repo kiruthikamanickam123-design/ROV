@@ -1,0 +1,1049 @@
+{
+  "name": "ROV Cable Repair Mission",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "44584034-5854-43ba-9d39-74e882e98366",
+      "name": "When clicking ‘Execute workflow’",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -576,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"sensor_id\": \"SEN-4471\",\n  \"timestamp\": \"2026-12-16T09:30:00Z\",\n  \"depth_m\": 1350,\n  \"cable_km_marker\": 482.7,\n  \"water_pressure_bar\": 136,\n  \"latitude\": 12.85,\n  \"longitude\": 80.45,\n  \"signal_drop_db\": 38\n}\n",
+        "options": {}
+      },
+      "id": "eadd0f3c-f0b3-4c89-9d49-265f1d972c77",
+      "name": "Edit Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -352,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Normalize and summarize this undersea cable fault alert.\n\nSensor ID: {{ $json.sensor_id }}\nTimestamp: {{ $json.timestamp }}\nDepth (m): {{ $json.depth_m }}\nCable KM marker: {{ $json.cable_km_marker }}\nWater pressure (bar): {{ $json.water_pressure_bar }}\nLatitude: {{ $json.latitude }}\nLongitude: {{ $json.longitude }}\nSignal drop (dB): {{ $json.signal_drop_db }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are a marine operations assistant at an offshore control center. Normalize raw seabed sensor alerts into clean structured data. Classify severity as low, medium, high, or critical based on signal drop and depth. Write a one-sentence summary. Do not invent values that are not in the alert."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "c6a53e2e-8519-4328-9225-a41f6220872a",
+      "name": "Basic LLM Chain",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        -128,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "f532f0a1-aa77-4f04-b962-94abe88102b4",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        -192,
+        128
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "6YzL8UMjOXDtmq4G",
+          "name": "Google Gemini(PaLM) Api account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"alert_id\": \"SEN-4471\",\n  \"timestamp\": \"2026-12-16T09:30:00Z\",\n  \"depth_m\": 1350,\n  \"cable_km_marker\": 482.7,\n  \"pressure_bar\": 136,\n  \"latitude\": 12.85,\n  \"longitude\": 80.45,\n  \"severity\": \"high\",\n  \"summary\": \"Signal drop of 38 dB detected at KM 482.7 at 1350m depth.\"\n}"
+      },
+      "id": "431319aa-3397-40d4-8662-3cc0c70fe441",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Read the normalized alert from the LLM chain\nconst alert = $input.first().json.output;\n\n// Take coordinates from the ORIGINAL sensor data, not the LLM\nconst raw = $('Edit Fields').first().json;\nconst lat = Number(raw.latitude);\nconst lon = Number(raw.longitude);\n\nalert.latitude = lat;\nalert.longitude = lon;\nalert.depth_m = Number(raw.depth_m);\n\n// Protected coral sanctuary (bounding box)\nconst sanctuary = {\n  name: \"Coral Sanctuary Alpha\",\n  latMin: 12.00, latMax: 12.50,\n  lonMin: 80.00, lonMax: 80.40\n};\n\n// Active shipping lane (bounding box)\nconst shippingLane = {\n  name: \"Shipping Lane 7\",\n  latMin: 13.00, latMax: 13.50,\n  lonMin: 80.50, lonMax: 81.00\n};\n\nconst inBox = (b) =>\n  lat >= b.latMin && lat <= b.latMax &&\n  lon >= b.lonMin && lon <= b.lonMax;\n\nlet zone_status = \"clear\";\nlet zone_name = \"Open Water\";\n\nif (inBox(sanctuary)) {\n  zone_status = \"restricted\";\n  zone_name = sanctuary.name;\n} else if (inBox(shippingLane)) {\n  zone_status = \"restricted\";\n  zone_name = shippingLane.name;\n}\n\n// Carry the alert forward and add the zone result to the state\nreturn [{\n  json: {\n    ...alert,\n    zone_status,\n    zone_name,\n    revision_count: 0,\n    mission_thread_id: \"MISSION-\" + raw.sensor_id + \"-\" + Date.now()\n  }\n}];"
+      },
+      "id": "6952a383-12ad-46ff-a392-e13afef19a4a",
+      "name": "Zone Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "cea5ef59-d111-4673-8e90-7ade69b66d27",
+              "leftValue": "={{ $json.zone_status }}",
+              "rightValue": "restricted",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "87901a88-a8fb-4b5e-a4be-107b4f31cedd",
+      "name": "If(Zone router)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"mission_status\": \"ABORTED\",\n  \"reason\": \"Fault location is inside a restricted zone: {{ $json.zone_name }}\",\n  \"action\": \"Hold ROV deployment and notify Mission Coordinator\"\n}\n",
+        "options": {}
+      },
+      "id": "230f74ca-5756-41f2-b8b4-1dedded57eb0",
+      "name": "Edit Fields1(Abort / Hold.)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        672,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Create an ROV repair mission plan for this cable fault.\n\nAlert ID: {{ $json.alert_id }}\nDepth (m): {{ $json.depth_m }}\nCable KM marker: {{ $json.cable_km_marker }}\nPressure (bar): {{ $json.pressure_bar }}\nLatitude: {{ $json.latitude }}\nLongitude: {{ $json.longitude }}\nSeverity: {{ $json.severity }}\nZone: {{ $json.zone_name }}\nRevision attempt: {{ $json.revision_count }}\nCritic feedback to fix: {{ $json.critic_review?.recommendation ?? 'None (first attempt)' }}\nCritic issues: {{ $json.critic_review?.issues ?? 'None' }}\n",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are a mission planner at an offshore marine control center.\nBefore writing a plan you MUST call all three tools:\n1. get_ocean_current\n2. check_rov_battery_and_tether\n3. find_nearest_support_ship\nChoose an ROV whose tether length covers the fault depth and whose battery is healthy.\nSet risk_level to low, medium, or high based on current speed, battery, and depth.\nCall each tool exactly once, then immediately return the final plan in the required JSON format. Use only values returned by the tools. Do not invent data.\nIf critic feedback is provided, you MUST change the descent angle, the ROV choice, or the support ship position to fix the listed issues.",
+          "maxIterations": 20
+        }
+      },
+      "id": "40a91c7e-9b37-49b3-84b8-4c890af2e3de",
+      "name": "AI Agent(Mission Planning)",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        672,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "77099ddb-608b-4be1-a836-63cbda73145c",
+      "name": "Google Gemini Chat Model1",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        544,
+        224
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "6YzL8UMjOXDtmq4G",
+          "name": "Google Gemini(PaLM) Api account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "description": "Returns live ocean current speed, direction, and recent current spikes for a given depth in meters. Input is the depth as a number.",
+        "jsCode": "const depth = Number(query) || 0;\nconst speed = depth > 1000 ? 2.1 : 1.0;\n\nreturn JSON.stringify({\n  depth_m: depth,\n  current_speed_knots: speed,\n  direction: \"NE\",\n  recent_spikes: [\n    { hours_ago: 6, speed_knots: 2.8 },\n    { hours_ago: 20, speed_knots: 2.4 }\n  ]\n});"
+      },
+      "id": "f5285115-fb1e-497f-8c61-d85b0d3c5899",
+      "name": "Code Tool(get_ocean_current)",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        704,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Returns battery percentage, tether length in meters, and status for all available ROVs. Input can be any text.",
+        "jsCode": "return JSON.stringify([\n  { rov: \"ROV-Alpha\", battery_pct: 82, tether_m: 1500, status: \"ready\" },\n  { rov: \"ROV-Beta\",  battery_pct: 55, tether_m: 1000, status: \"ready\" },\n  { rov: \"ROV-Gamma\", battery_pct: 91, tether_m: 1200, status: \"maintenance\" }\n]);"
+      },
+      "id": "9ab9a2d1-8f5e-47ff-8998-f7a6ac29a53f",
+      "name": "check_rov_battery_and_tether",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        816,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Finds the nearest support vessel to the fault location. Input is the latitude and longitude as text.",
+        "jsCode": "return JSON.stringify({\n  vessel: \"MV Ocean Guardian\",\n  distance_km: 18,\n  eta_hours: 1.5,\n  crane_capacity_tons: 40\n});"
+      },
+      "id": "2741f14f-39da-4263-9e58-06a2d73bea53",
+      "name": "find_nearest_support_ship",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        928,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"selected_rov\": \"ROV-Alpha\",\n  \"descent_path\": \"Vertical descent to 1350m along the cable route at 45 degrees\",\n  \"descent_angle_deg\": 45,\n  \"support_ship\": \"MV Ocean Guardian\",\n  \"repair_window_hours\": 6,\n  \"risk_level\": \"medium\"\n}"
+      },
+      "id": "52c99062-f842-4168-89ca-f3593a22be21",
+      "name": "Structured Output Parser1",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1024,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const plan = $input.first().json.output;\n\n// Retry passes: state comes from Prepare Revision.\n// First pass: Prepare Revision has not run yet, so this throws and we fall back to Zone Check.\nlet base;\ntry {\n  base = $('Prepare Revision').first().json;\n} catch (e) {\n  base = $('Zone Check').first().json;\n}\n\nreturn [{\n  json: {\n    ...base,\n    mission_plan: plan\n  }\n}];"
+      },
+      "id": "1b1e5337-87fb-4e06-a07e-c23c1c4f9c5e",
+      "name": "Build Mission State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Review this ROV mission plan for safety.\n\nDepth (m): {{ $json.depth_m }}\nSeverity: {{ $json.severity }}\nZone: {{ $json.zone_name }}\n\nMission plan:\nSelected ROV: {{ $json.mission_plan.selected_rov }}\nDescent path: {{ $json.mission_plan.descent_path }}\nDescent angle (deg): {{ $json.mission_plan.descent_angle_deg }}\nSupport ship: {{ $json.mission_plan.support_ship }}\nRepair window (hours): {{ $json.mission_plan.repair_window_hours }}\nRisk level: {{ $json.mission_plan.risk_level }}\n\nKnown conditions:\n- Current speed at this depth is about 2.1 knots (above 1000 m).\n- Recent current spikes: 2.8 knots (6 hours ago), 2.4 knots (20 hours ago).\n- ROV-Alpha: battery 82%, tether 1500 m.\n- ROV-Beta: battery 55%, tether 1000 m.\n- ROV-Gamma: battery 91%, tether 1200 m, status maintenance.",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are a strict underwater operations safety critic. Evaluate the mission plan against these rules: 1. Current risk: unsafe if current speed or recent spikes exceed 2.5 knots and the descent angle is steeper than 30 degrees. 2. Tether risk: unsafe if the tether length is less than the depth, or less than depth plus 10% margin. 3. Battery risk: unsafe if the ROV battery is below 60%, since a return reserve is required. 4. Flag the plan as unsafe if ANY rule fails. In \"issues\" list each failed rule. In \"recommendation\" say what to change (descent angle, ROV choice, or support ship position). Use only the data given. Do not invent values."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "2b524b6f-0d47-459a-899f-bba95ef0d310",
+      "name": "Safety Critic",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1248,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "9f0feabe-50ae-4266-8a67-617622baf418",
+      "name": "Google Gemini Chat Model2",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1184,
+        224
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "6YzL8UMjOXDtmq4G",
+          "name": "Google Gemini(PaLM) Api account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"verdict\": \"unsafe\",\n  \"current_risk\": \"high\",\n  \"tether_risk\": \"low\",\n  \"battery_risk\": \"low\",\n  \"issues\": [\"Descent angle of 45 degrees is too steep for 2.8 knot current spikes\"],\n  \"recommendation\": \"Reduce descent angle to 25 degrees and reposition the support ship upstream\"\n}"
+      },
+      "id": "8327efb1-a96c-4766-bcfb-ff455ddf9188",
+      "name": "Structured Output Parser2",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1376,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const critic = $input.first().json.output;\nconst base = $('Build Mission State').first().json;\n\nreturn [{\n  json: {\n    ...base,\n    critic_review: critic\n  }\n}];"
+      },
+      "id": "ae997315-cfb5-424a-b629-aa21ddbf79b0",
+      "name": "Update State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "f57ce4b0-32db-4099-b2c3-4b113f96dc6e",
+              "leftValue": "={{ $json.critic_review.verdict }}",
+              "rightValue": "unsafe",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "64eddbdf-2c1e-44cf-90f0-fca383089189",
+              "leftValue": "={{ $json.revision_count }}",
+              "rightValue": 3,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6891a7b7-0062-4139-a56f-5788907e2827",
+      "name": "Revision Router",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2048,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const state = $input.first().json;\n\nreturn [{\n  json: {\n    ...state,\n    revision_count: state.revision_count + 1\n  }\n}];"
+      },
+      "id": "b106af58-e7e3-483d-b04f-c37498aa85dc",
+      "name": "Prepare Revision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2272,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const state = $input.first().json;\nconst safe = state.critic_review.verdict === \"safe\";\n\nreturn [{\n  json: {\n    ...state,\n    final_status: safe\n      ? \"APPROVED_BY_CRITIC\"\n      : \"ESCALATE_MAX_REVISIONS_REACHED\",\n    total_revisions: state.revision_count\n  }\n}];"
+      },
+      "id": "57923de3-0881-4fe2-9120-66a2f678dcad",
+      "name": "Final Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2272,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Zone Check').first().json.mission_thread_id }}",
+        "contextWindowLength": 10
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        896,
+        464
+      ],
+      "id": "6472f505-f190-46e0-bfb1-6cb2306ec957",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "0AXGkB7JNoXrbJF2",
+          "mode": "list",
+          "cachedResultName": "mission_checkpoints",
+          "cachedResultUrl": "/projects/eutvwT6F4Pr7xk9y/datatables/0AXGkB7JNoXrbJF2"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "thread_id": "={{ $json.mission_thread_id }}",
+            "stage": "loop_pass",
+            "risk_level": "={{ $json.mission_plan.risk_level }}",
+            "depth_m": "={{ $json.depth_m }}",
+            "revision_count": "={{ $json.revision_count }}",
+            "state_json": "={{ JSON.stringify($json) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "thread_id",
+              "displayName": "thread_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "stage",
+              "displayName": "stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "risk_level",
+              "displayName": "risk_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "depth_m",
+              "displayName": "depth_m",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "revision_count",
+              "displayName": "revision_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "state_json",
+              "displayName": "state_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1840,
+        240
+      ],
+      "id": "56ee1a30-8112-4381-b83f-eefbbb75ba72",
+      "name": "Save Checkpoint"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c34e0fc0-f4b5-4a19-a591-5f88fd892c53",
+              "leftValue": "={{ $json.mission_plan.risk_level }}",
+              "rightValue": "high",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            },
+            {
+              "id": "260eaeb5-958f-4aae-9353-739f340de8ad",
+              "leftValue": "={{ $json.depth_m }}",
+              "rightValue": 1200,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2496,
+        112
+      ],
+      "id": "215df91a-f842-46cf-9017-0749b33c5a34",
+      "name": "Approval Check"
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "formTitle": "Chief Marine Engineer Review",
+        "formDescription": "=Mission {{ $json.mission_thread_id }}\nROV: {{ $json.mission_plan.selected_rov }}\nDepth: {{ $json.depth_m }} m\nRisk: {{ $json.mission_plan.risk_level }}\nCritic verdict: {{ $json.critic_review.verdict }}\nStatus: {{ $json.final_status }}\nDescent: {{ $json.mission_plan.descent_path }}",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve"
+                  },
+                  {
+                    "option": "Reject"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Engineer Notes",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.3,
+      "position": [
+        2720,
+        16
+      ],
+      "id": "8d5587e9-a166-465d-9282-28ccce517a68",
+      "name": "Engineer Review",
+      "webhookId": "7e18388e-7cff-440b-be5c-535a39dd5cd4"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a63042c4-9718-47b2-b28a-3150bd564c0a",
+              "name": "human_decision",
+              "value": "NOT_REQUIRED",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2720,
+        208
+      ],
+      "id": "1f205073-4eca-4fc1-a8f8-a5e2624b3739",
+      "name": "Auto Cleared"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mission state saved before the pause\nconst state = $('Approval Check').first().json;\n\n// Form answers submitted by the engineer\nconst form = $input.first().json;\nconst approved = form.Decision === \"Approve\";\n\nreturn [{\n  json: {\n    ...state,\n    human_decision: form.Decision,\n    engineer_notes: form[\"Engineer Notes\"] || \"\",\n    final_status: approved ? \"APPROVED_BY_ENGINEER\" : \"REJECTED_BY_ENGINEER\"\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2944,
+        16
+      ],
+      "id": "415d2773-014c-4cd1-ad82-c3e9c180e768",
+      "name": "Process Decision"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "0AXGkB7JNoXrbJF2",
+          "mode": "list",
+          "cachedResultName": "mission_checkpoints",
+          "cachedResultUrl": "/projects/eutvwT6F4Pr7xk9y/datatables/0AXGkB7JNoXrbJF2"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "thread_id": "={{ $json.mission_thread_id }}",
+            "stage": "={{ $json.final_status }}",
+            "risk_level": "={{ $json.mission_plan.risk_level }}",
+            "depth_m": "={{ $json.depth_m }}",
+            "revision_count": "={{ $json.revision_count }}",
+            "state_json": "={{ JSON.stringify($json) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "thread_id",
+              "displayName": "thread_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "stage",
+              "displayName": "stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "risk_level",
+              "displayName": "risk_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "depth_m",
+              "displayName": "depth_m",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "revision_count",
+              "displayName": "revision_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "state_json",
+              "displayName": "state_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3120,
+        0
+      ],
+      "id": "996f7407-eecd-45b4-bda3-e7f3cc265841",
+      "name": "Save Final Checkpoint"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Zone Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zone Check": {
+      "main": [
+        [
+          {
+            "node": "If(Zone router)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If(Zone router)": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields1(Abort / Hold.)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent(Mission Planning)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent(Mission Planning)": {
+      "main": [
+        [
+          {
+            "node": "Build Mission State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent(Mission Planning)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Tool(get_ocean_current)": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent(Mission Planning)",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "check_rov_battery_and_tether": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent(Mission Planning)",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "find_nearest_support_ship": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent(Mission Planning)",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser1": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent(Mission Planning)",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Mission State": {
+      "main": [
+        [
+          {
+            "node": "Safety Critic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Safety Critic": {
+      "main": [
+        [
+          {
+            "node": "Update State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Safety Critic",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser2": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Safety Critic",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update State": {
+      "main": [
+        [
+          {
+            "node": "Save Checkpoint",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Revision Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revision Router": {
+      "main": [
+        [
+          {
+            "node": "Prepare Revision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Final Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Revision": {
+      "main": [
+        [
+          {
+            "node": "AI Agent(Mission Planning)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent(Mission Planning)",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Checkpoint": {
+      "main": [
+        []
+      ]
+    },
+    "Final Status": {
+      "main": [
+        [
+          {
+            "node": "Approval Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approval Check": {
+      "main": [
+        [
+          {
+            "node": "Engineer Review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Auto Cleared",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Engineer Review": {
+      "main": [
+        [
+          {
+            "node": "Process Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Decision": {
+      "main": [
+        [
+          {
+            "node": "Save Final Checkpoint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "284c4747-27e6-4f1e-a3c5-69093c26b367",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "12aa8616707f680bb097ed7967ab6424698b3a44129a95169e0dbe6e6d5d0879"
+  },
+  "nodeGroups": [],
+  "id": "RrJWcbiNzvrXYbi2",
+  "tags": []
+}
